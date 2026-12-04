@@ -259,6 +259,23 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
             }
             val serviceIds = try { g.services.map { it.uuid.toString().lowercase() } } catch (_: Exception) { emptyList() }
             listener.onLog("GATT services (\${serviceIds.size}): \${serviceIds.joinToString()}")
+            try {
+                g.services.forEach { service ->
+                    service.characteristics.forEach { characteristic ->
+                        val p = characteristic.properties
+                        val flags = buildList {
+                            if (p and BluetoothGattCharacteristic.PROPERTY_READ != 0) add("read")
+                            if (p and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) add("write")
+                            if (p and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) add("write-no-response")
+                            if (p and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) add("notify")
+                            if (p and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0) add("indicate")
+                        }
+                        listener.onLog("GATT char \${service.uuid} / \${characteristic.uuid}: \${flags.joinToString()}")
+                    }
+                }
+            } catch (e: Exception) {
+                listener.onLog("GATT characteristic inspection failed: \${e.message}")
+            }
 
             val nus = g.getService(Uuids.NUS_SERVICE)
             val nusTx = nus?.getCharacteristic(Uuids.NUS_WRITE)
