@@ -171,6 +171,7 @@ private fun st(e: Engine) = e.state.value == LinkState.CONNECTED
 fun LiveScreen(e: Engine) {
     val w by e.weather.collectAsState(); val werr by e.weatherErr.collectAsState()
     val matches by e.matches.collectAsState()
+    val widgetStatus by e.widgetSyncStatus.collectAsState()
     val scope = rememberCoroutineScope()
     var city by remember { mutableStateOf(e.prefs.city) }
     var found by remember { mutableStateOf(listOf<Weather.Place>()) }
@@ -191,16 +192,16 @@ fun LiveScreen(e: Engine) {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Pill("Find") { scope.launch { found = try { Weather.geocode(city) } catch (_: Exception) { emptyList() } } }
-                    Pill("Send to watch", false, st(e)) { e.pushWeatherNow() }
+                    Pill("Refresh weather") { e.pushWeatherNow() }
                 }
                 found.forEach { p -> Body(p.name).let { Box(Modifier.clickable { e.setCity(p.name, p.lat, p.lon); found = emptyList(); city = p.name }.padding(vertical = 8.dp)) { Body("→ " + p.name) } } }
-                Small("Weather reaches the watch as a notification (about every 3 hours). A real weather-widget command is not known.")
+                Small("Watch widget sync: $widgetStatus. Weather must use the native Weather-screen protocol, not notifications.")
             }
         }
         GlassCard {
             Column {
                 Body("Sports scores")
-                Small("Tap a match to follow it; score changes are sent to the watch.")
+                Small("Select a match to follow. Scores belong in the watch's native Sports screen, not notifications.")
                 Spacer(Modifier.height(6.dp))
                 if (matches.isEmpty()) Small("No matches loaded (the score feed may be unreachable).")
                 matches.take(20).forEach { m ->
@@ -211,7 +212,7 @@ fun LiveScreen(e: Engine) {
                         }
                     }
                 }
-                Small("Score feed format is unverified in this build.")
+                Small("Watch widget sync: $widgetStatus")
             }
         }
     }
@@ -275,8 +276,6 @@ fun NavigateScreen(e: Engine, pickOnMap: (Dest?) -> Unit, picked: Dest?) {
 fun DeviceScreen(e: Engine) {
     val st by e.state.collectAsState(); val det by e.detail.collectAsState()
     val devs by e.devices.collectAsState(); val log by e.log.collectAsState()
-    var mw by remember { mutableStateOf(e.prefs.mirrorWeather) }
-    var ms by remember { mutableStateOf(e.prefs.mirrorSports) }
     var mp by remember { mutableStateOf(e.prefs.mirrorPhone) }
     Column2 {
         Title("Device")
@@ -306,8 +305,6 @@ fun DeviceScreen(e: Engine) {
             Column {
                 Body("Automatic delivery")
                 ToggleRow("Phone notifications", mp) { mp = it; e.prefs.mirrorPhone = it }
-                ToggleRow("Weather", mw) { mw = it; e.prefs.mirrorWeather = it }
-                ToggleRow("Followed match score", ms) { ms = it; e.prefs.mirrorSports = it }
                 Small("Needs Notification access: Settings > Notification access > PRISM Glass.")
                 Spacer(Modifier.height(8.dp))
                 AppRoutes.APPS.distinctBy { it.label }.forEach { a ->
