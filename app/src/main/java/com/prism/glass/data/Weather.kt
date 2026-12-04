@@ -6,7 +6,7 @@ class DayForecast(val label: String, val hi: Int, val lo: Int, val cond: String)
 
 class WeatherNow(
     val place: String, val tempC: Int, val feelsC: Int, val cond: String, val hi: Int, val lo: Int,
-    val humidity: Int, val windKph: Int, val days: List<DayForecast>, val fetchedAt: Long
+    val humidity: Int, val windKph: Int, val pressureHpa: Int, val days: List<DayForecast>, val fetchedAt: Long
 )
 
 object Weather {
@@ -42,7 +42,7 @@ object Weather {
         return WeatherNow(
             place, Math.round(cur.getDouble("temperature_2m")).toInt(), Math.round(cur.getDouble("apparent_temperature")).toInt(),
             describe(cur.getInt("weather_code")), days.firstOrNull()?.hi ?: 0, days.firstOrNull()?.lo ?: 0,
-            cur.getInt("relative_humidity_2m"), Math.round(cur.getDouble("wind_speed_10m")).toInt(), days, System.currentTimeMillis()
+            cur.getInt("relative_humidity_2m"), Math.round(cur.getDouble("wind_speed_10m")).toInt(), Math.round(cur.getDouble("surface_pressure")).toInt(), days, System.currentTimeMillis()
         )
     }
 
