@@ -184,6 +184,10 @@ fun LiveScreen(e: Engine) {
                 Spacer(Modifier.height(6.dp))
                 w?.let { x ->
                     Row2("Now", "${x.tempC}°C ${x.cond}")
+                    Row2("Feels like", "${x.feelsC}°C")
+                    Row2("Humidity", "${x.humidity}%")
+                    Row2("Wind speed", "${x.windKph} km/h")
+                    Row2("Pressure", "${x.pressureHpa} hPa")
                     x.days.forEach { d -> Row2(d.label, "${d.hi}° / ${d.lo}°  ${d.cond}") }
                 }
                 werr?.let { Small(it) }
@@ -195,7 +199,7 @@ fun LiveScreen(e: Engine) {
                     Pill("Refresh weather") { e.pushWeatherNow() }
                 }
                 found.forEach { p -> Body(p.name).let { Box(Modifier.clickable { e.setCity(p.name, p.lat, p.lon); found = emptyList(); city = p.name }.padding(vertical = 8.dp)) { Body("→ " + p.name) } } }
-                Small("Watch widget sync: $widgetStatus. Weather must use the native Weather-screen protocol, not notifications.")
+                Small("Automatic forecast refresh is enabled. Watch widget transfer uses the native Weather-screen protocol and is being mapped separately: $widgetStatus")
             }
         }
         GlassCard {
