@@ -30,55 +30,89 @@ interface LinkListener {
 }
 
 /**
- * One BLE link to the watch. Writes are serialized through a queue (one GATT operation in flight), every
- * frame passes the Safety gate first, and OTA/DFU characteristics are never touched.
+ * One BLE link to the watch. GATT operations are serialized, connection callbacks are checked
+ * against the active GATT instance, and OTA/DFU characteristics are never written.
  */
 @SuppressLint("MissingPermission")
 class WatchLink(private val ctx: Context, private val listener: LinkListener) {
     private val main = Handler(Looper.getMainLooper())
-    private val adapter: BluetoothAdapter? = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+    private val adapter: BluetoothAdapter? =
+        (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private var gatt: BluetoothGatt? = null
     private var writeChar: BluetoothGattCharacteristic? = null
     private var wantConnected = false
     private var retry = 0
     private var address: String? = null
+    private var scanStop: Runnable? = null
+    private var connectTimeout: Runnable? = null
 
     private val ops = ArrayDeque<() -> Boolean>()
     private var busy = false
     private val found = LinkedHashMap<String, ScanDev>()
 
+    private fun cancelConnectTimeout() {
+        connectTimeout?.let(main::removeCallbacks)
+        connectTimeout = null
+    }
+
     // ---------------------------------------------------------------- scan
     private val scanCb = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val name = result.scanRecord?.deviceName ?: result.device.name ?: return
-            if (!name.startsWith("PRISM_")) return
+            val name = result.scanRecord?.deviceName
+                ?: try { result.device.name } catch (_: SecurityException) { null }
+                ?: return
+            // Do not assume every firmware advertises a PRISM_-prefixed name. Show named BLE
+            // peripherals and let the user select the watch by its advertised name/address.
             found[result.device.address] = ScanDev(name, result.device.address, result.rssi)
-            listener.onScan(found.values.toList())
+            listener.onScan(found.values.sortedByDescending { it.rssi })
+        }
+
+        override fun onBatchScanResults(results: MutableList<ScanResult>) {
+            results.forEach { onScanResult(0, it) }
         }
 
         override fun onScanFailed(errorCode: Int) {
-            listener.onState(LinkState.FAILED, "Scan failed ($errorCode)")
+            scanStop?.let(main::removeCallbacks)
+            scanStop = null
+            listener.onState(LinkState.FAILED, "Bluetooth scan failed (code $errorCode)")
+            listener.onLog("BLE scan failed: $errorCode")
         }
     }
 
     fun startScan() {
         val sc = adapter?.bluetoothLeScanner
         if (adapter == null || !adapter.isEnabled || sc == null) {
-            listener.onState(LinkState.FAILED, "Bluetooth is off")
+            listener.onState(LinkState.FAILED, "Turn on Bluetooth and try scanning again")
             return
         }
+        stopScan()
         found.clear()
-        listener.onState(LinkState.SCANNING, "Looking for PRISM_ watches")
+        listener.onScan(emptyList())
+        listener.onState(LinkState.SCANNING, "Scanning for nearby BLE devices…")
         try {
             sc.startScan(scanCb)
         } catch (e: SecurityException) {
-            listener.onState(LinkState.FAILED, "Bluetooth permission missing")
+            listener.onState(LinkState.FAILED, "Bluetooth scan permission denied. Allow Nearby devices.")
+            return
+        } catch (e: Exception) {
+            listener.onState(LinkState.FAILED, "Could not start Bluetooth scan: ${e.message}")
             return
         }
-        main.postDelayed({ stopScan() }, 12000)
+        val stop = Runnable {
+            stopScan()
+            if (found.isEmpty()) {
+                listener.onState(LinkState.FAILED, "No named BLE devices found. Keep the watch awake and scan again.")
+            } else {
+                listener.onState(LinkState.IDLE, "Found ${found.size} BLE device(s). Select your watch.")
+            }
+        }
+        scanStop = stop
+        main.postDelayed(stop, 15000)
     }
 
     fun stopScan() {
+        scanStop?.let(main::removeCallbacks)
+        scanStop = null
         try {
             adapter?.bluetoothLeScanner?.stopScan(scanCb)
         } catch (_: Exception) {
@@ -93,102 +127,193 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
             return
         }
         stopScan()
+        cancelConnectTimeout()
+        closeGatt()
         address = mac
         wantConnected = true
-        listener.onState(LinkState.CONNECTING, "Connecting")
+        listener.onState(LinkState.CONNECTING, "Connecting to $mac…")
         val dev: BluetoothDevice = try {
             ad.getRemoteDevice(mac)
         } catch (e: IllegalArgumentException) {
-            listener.onState(LinkState.FAILED, "Bad address")
+            wantConnected = false
+            listener.onState(LinkState.FAILED, "Invalid Bluetooth device address")
+            return
+        } catch (e: SecurityException) {
+            wantConnected = false
+            listener.onState(LinkState.FAILED, "Allow Nearby devices / Bluetooth connect permission")
             return
         }
-        closeGatt()
-        gatt = dev.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE)
+        try {
+            gatt = dev.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE)
+            if (gatt == null) {
+                wantConnected = false
+                listener.onState(LinkState.FAILED, "Android could not start the BLE connection")
+                return
+            }
+            val timeout = Runnable {
+                if (wantConnected && writeChar == null && gatt != null) {
+                    listener.onLog("GATT connection timed out; closing stale connection")
+                    closeGatt()
+                    listener.onState(LinkState.FAILED, "Connection timed out. Keep the watch awake and retry.")
+                    scheduleRetry()
+                }
+            }
+            connectTimeout = timeout
+            main.postDelayed(timeout, 18000)
+        } catch (e: SecurityException) {
+            wantConnected = false
+            listener.onState(LinkState.FAILED, "Bluetooth connect permission denied")
+        } catch (e: Exception) {
+            wantConnected = false
+            listener.onState(LinkState.FAILED, "Could not connect: ${e.message}")
+        }
     }
 
     fun disconnect() {
         wantConnected = false
+        retry = 0
+        cancelConnectTimeout()
         closeGatt()
         listener.onState(LinkState.IDLE, "Disconnected")
     }
 
     private fun closeGatt() {
-        ops.clear(); busy = false; writeChar = null
+        cancelConnectTimeout()
+        ops.clear()
+        busy = false
+        writeChar = null
+        val old = gatt
+        gatt = null
         try {
-            gatt?.disconnect()
-            gatt?.close()
+            old?.disconnect()
+            old?.close()
         } catch (_: Exception) {
         }
-        gatt = null
     }
 
     private fun scheduleRetry() {
         val mac = address ?: return
         if (!wantConnected) return
-        if (retry >= 6) {
-            listener.onState(LinkState.FAILED, "Could not reconnect")
+        if (retry >= 5) {
+            wantConnected = false
+            listener.onState(LinkState.FAILED, "Could not reconnect after 5 attempts. Tap Reconnect to try again.")
             return
         }
-        val delay = minOf(30000L, 1000L shl retry)
+        val delayMs = minOf(30000L, 1500L shl retry)
         retry++
-        listener.onLog("reconnect in ${delay / 1000}s")
-        main.postDelayed({ if (wantConnected) connect(mac) }, delay)
+        listener.onLog("Reconnect attempt $retry in ${delayMs / 1000}s")
+        main.postDelayed({ if (wantConnected) connect(mac) }, delayMs)
     }
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            if (newState == BluetoothProfile.STATE_CONNECTED) {
-                main.postDelayed({ try { g.discoverServices() } catch (_: Exception) {} }, 600)
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+            if (g !== gatt) {
+                try { g.close() } catch (_: Exception) {}
+                return
+            }
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                listener.onLog("BLE connection failed: GATT status $status")
                 closeGatt()
-                listener.onState(LinkState.CONNECTING, "Link lost")
+                listener.onState(LinkState.CONNECTING, "Connection failed (GATT $status); retrying…")
                 scheduleRetry()
+                return
+            }
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                listener.onLog("BLE connected; discovering watch services")
+                try {
+                    if (!g.discoverServices()) {
+                        listener.onLog("discoverServices() was rejected")
+                        closeGatt()
+                        listener.onState(LinkState.FAILED, "Could not discover watch services")
+                        scheduleRetry()
+                    }
+                } catch (e: Exception) {
+                    listener.onLog("Service discovery error: ${e.message}")
+                    closeGatt()
+                    listener.onState(LinkState.FAILED, "Service discovery failed")
+                    scheduleRetry()
+                }
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                listener.onLog("BLE disconnected (GATT $status)")
+                closeGatt()
+                if (wantConnected) {
+                    listener.onState(LinkState.CONNECTING, "Watch disconnected; reconnecting…")
+                    scheduleRetry()
+                } else {
+                    listener.onState(LinkState.IDLE, "Disconnected")
+                }
             }
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (g !== gatt) return
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                listener.onLog("Service discovery failed: GATT $status")
+                closeGatt()
+                listener.onState(LinkState.FAILED, "Could not read watch services (GATT $status)")
+                scheduleRetry()
+                return
+            }
             val nus = g.getService(Uuids.NUS_SERVICE)
             val tx = nus?.getCharacteristic(Uuids.NUS_WRITE)
             val rx = nus?.getCharacteristic(Uuids.NUS_NOTIFY)
             if (nus == null || tx == null || rx == null) {
-                listener.onState(LinkState.FAILED, "Nordic UART service not found")
+                val services = try { g.services.joinToString { it.uuid.toString() } } catch (_: Exception) { "unavailable" }
+                listener.onLog("Discovered services: $services")
+                listener.onState(LinkState.FAILED, "Watch connected, but Nordic UART service was not found. This firmware may use a different BLE protocol.")
+                wantConnected = false
+                closeGatt()
                 return
             }
             writeChar = tx
+            listener.onLog("Nordic UART found; enabling watch notifications")
             enqueue { enableNotify(g, rx) }
-            g.getService(Uuids.BATTERY_SERVICE)?.getCharacteristic(Uuids.BATTERY_LEVEL)?.let { bl ->
-                enqueue { g.readCharacteristic(bl) }
-            }
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            if (g !== gatt) return
             complete()
             if (d.characteristic.uuid == Uuids.NUS_NOTIFY) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    listener.onLog("Notification setup failed: GATT $status")
+                    closeGatt()
+                    listener.onState(LinkState.FAILED, "Could not enable watch notifications")
+                    return
+                }
                 retry = 0
-                listener.onState(LinkState.CONNECTED, "Connected")
+                cancelConnectTimeout()
+                listener.onState(LinkState.CONNECTED, "Connected to watch")
                 listener.onReady()
+                g.getService(Uuids.BATTERY_SERVICE)?.getCharacteristic(Uuids.BATTERY_LEVEL)?.let { bl ->
+                    enqueue { g.readCharacteristic(bl) }
+                }
             }
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS) listener.onLog("write failed ($status)")
+            if (g !== gatt) return
+            if (status != BluetoothGatt.GATT_SUCCESS) listener.onLog("GATT write failed ($status)")
             complete()
         }
 
         @Deprecated("Deprecated in Java")
         override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            if (g !== gatt) return
             if (c.uuid == Uuids.BATTERY_LEVEL && status == BluetoothGatt.GATT_SUCCESS) {
                 val v = c.value
                 if (v != null && v.isNotEmpty()) {
                     val pct = v[0].toInt() and 255
                     if (pct in 0..100) listener.onBattery(pct)
                 }
+            } else if (status != BluetoothGatt.GATT_SUCCESS) {
+                listener.onLog("Characteristic read failed ($status)")
             }
             complete()
         }
 
         @Deprecated("Deprecated in Java")
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+            if (g !== gatt) return
             val v = c.value ?: return
             if (c.uuid == Uuids.NUS_NOTIFY) {
                 Nordic.parse(v)?.let { listener.onFrame(it) }
@@ -200,8 +325,14 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
     }
 
     private fun enableNotify(g: BluetoothGatt, c: BluetoothGattCharacteristic): Boolean {
-        g.setCharacteristicNotification(c, true)
-        val d = c.getDescriptor(Uuids.CCCD) ?: return false
+        if (!g.setCharacteristicNotification(c, true)) {
+            listener.onLog("setCharacteristicNotification returned false")
+            return false
+        }
+        val d = c.getDescriptor(Uuids.CCCD) ?: run {
+            listener.onLog("Watch notify characteristic has no CCCD descriptor")
+            return false
+        }
         @Suppress("DEPRECATION")
         d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         @Suppress("DEPRECATION")
@@ -229,9 +360,11 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
             wc.value = frame
             wc.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             @Suppress("DEPRECATION")
-            g.writeCharacteristic(wc)
+            val started = g.writeCharacteristic(wc)
+            if (!started) listener.onLog("$label: Android rejected GATT write request")
+            started
         }
-        listener.onLog("$label sent (${Nordic.hex(frame).take(24)}...)")
+        listener.onLog("$label queued (${Nordic.hex(frame).take(24)}…)")
         return true
     }
 
@@ -246,7 +379,10 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
         while (!busy) {
             val op = ops.poll() ?: return
             busy = true
-            val ok = try { op() } catch (e: Exception) { false }
+            val ok = try { op() } catch (e: Exception) {
+                listener.onLog("GATT operation error: ${e.message}")
+                false
+            }
             if (!ok) busy = false
         }
     }
