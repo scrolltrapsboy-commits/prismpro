@@ -1,0 +1,322 @@
+[
+ {
+  "id": 1,
+  "name": "Classic Pearl",
+  "kind": "analog",
+  "layout": "a_classic",
+  "palette": "pearl",
+  "file": "faces/face_01.png"
+ },
+ {
+  "id": 2,
+  "name": "Classic Mint",
+  "kind": "analog",
+  "layout": "a_classic",
+  "palette": "mint",
+  "file": "faces/face_02.png"
+ },
+ {
+  "id": 3,
+  "name": "Classic Meadow",
+  "kind": "analog",
+  "layout": "a_classic",
+  "palette": "meadow",
+  "file": "faces/face_03.png"
+ },
+ {
+  "id": 4,
+  "name": "Dots Mint",
+  "kind": "analog",
+  "layout": "a_minimal",
+  "palette": "mint",
+  "file": "faces/face_04.png"
+ },
+ {
+  "id": 5,
+  "name": "Dots Slate",
+  "kind": "analog",
+  "layout": "a_minimal",
+  "palette": "slate",
+  "file": "faces/face_05.png"
+ },
+ {
+  "id": 6,
+  "name": "Dots Pearl",
+  "kind": "analog",
+  "layout": "a_minimal",
+  "palette": "pearl",
+  "file": "faces/face_06.png"
+ },
+ {
+  "id": 7,
+  "name": "Roman Slate",
+  "kind": "analog",
+  "layout": "a_roman",
+  "palette": "slate",
+  "file": "faces/face_07.png"
+ },
+ {
+  "id": 8,
+  "name": "Roman Dusk",
+  "kind": "analog",
+  "layout": "a_roman",
+  "palette": "dusk",
+  "file": "faces/face_08.png"
+ },
+ {
+  "id": 9,
+  "name": "Roman Pearl",
+  "kind": "analog",
+  "layout": "a_roman",
+  "palette": "pearl",
+  "file": "faces/face_09.png"
+ },
+ {
+  "id": 10,
+  "name": "Sport Dusk",
+  "kind": "analog",
+  "layout": "a_sport",
+  "palette": "dusk",
+  "file": "faces/face_10.png"
+ },
+ {
+  "id": 11,
+  "name": "Sport Rose",
+  "kind": "analog",
+  "layout": "a_sport",
+  "palette": "rose",
+  "file": "faces/face_11.png"
+ },
+ {
+  "id": 12,
+  "name": "Sport Pearl",
+  "kind": "analog",
+  "layout": "a_sport",
+  "palette": "pearl",
+  "file": "faces/face_12.png"
+ },
+ {
+  "id": 13,
+  "name": "Orbit Rose",
+  "kind": "analog",
+  "layout": "a_orbit",
+  "palette": "rose",
+  "file": "faces/face_13.png"
+ },
+ {
+  "id": 14,
+  "name": "Orbit Meadow",
+  "kind": "analog",
+  "layout": "a_orbit",
+  "palette": "meadow",
+  "file": "faces/face_14.png"
+ },
+ {
+  "id": 15,
+  "name": "Orbit Pearl",
+  "kind": "analog",
+  "layout": "a_orbit",
+  "palette": "pearl",
+  "file": "faces/face_15.png"
+ },
+ {
+  "id": 16,
+  "name": "Chrono Meadow",
+  "kind": "analog",
+  "layout": "a_chrono",
+  "palette": "meadow",
+  "file": "faces/face_16.png"
+ },
+ {
+  "id": 17,
+  "name": "Chrono Graphite",
+  "kind": "analog",
+  "layout": "a_chrono",
+  "palette": "graphite",
+  "file": "faces/face_17.png"
+ },
+ {
+  "id": 18,
+  "name": "Chrono Pearl",
+  "kind": "analog",
+  "layout": "a_chrono",
+  "palette": "pearl",
+  "file": "faces/face_18.png"
+ },
+ {
+  "id": 19,
+  "name": "Stack Graphite",
+  "kind": "digital",
+  "layout": "d_stack",
+  "palette": "graphite",
+  "file": "faces/face_19.png"
+ },
+ {
+  "id": 20,
+  "name": "Stack Lime",
+  "kind": "digital",
+  "layout": "d_stack",
+  "palette": "lime",
+  "file": "faces/face_20.png"
+ },
+ {
+  "id": 21,
+  "name": "Stack Pearl",
+  "kind": "digital",
+  "layout": "d_stack",
+  "palette": "pearl",
+  "file": "faces/face_21.png"
+ },
+ {
+  "id": 22,
+  "name": "Wide Lime",
+  "kind": "digital",
+  "layout": "d_wide",
+  "palette": "lime",
+  "file": "faces/face_22.png"
+ },
+ {
+  "id": 23,
+  "name": "Wide Ember",
+  "kind": "digital",
+  "layout": "d_wide",
+  "palette": "ember",
+  "file": "faces/face_23.png"
+ },
+ {
+  "id": 24,
+  "name": "Wide Pearl",
+  "kind": "digital",
+  "layout": "d_wide",
+  "palette": "pearl",
+  "file": "faces/face_24.png"
+ },
+ {
+  "id": 25,
+  "name": "Card Ember",
+  "kind": "digital",
+  "layout": "d_card",
+  "palette": "ember",
+  "file": "faces/face_25.png"
+ },
+ {
+  "id": 26,
+  "name": "Card Sand",
+  "kind": "digital",
+  "layout": "d_card",
+  "palette": "sand",
+  "file": "faces/face_26.png"
+ },
+ {
+  "id": 27,
+  "name": "Card Pearl",
+  "kind": "digital",
+  "layout": "d_card",
+  "palette": "pearl",
+  "file": "faces/face_27.png"
+ },
+ {
+  "id": 28,
+  "name": "Rings Sand",
+  "kind": "digital",
+  "layout": "d_rings",
+  "palette": "sand",
+  "file": "faces/face_28.png"
+ },
+ {
+  "id": 29,
+  "name": "Rings Ocean",
+  "kind": "digital",
+  "layout": "d_rings",
+  "palette": "ocean",
+  "file": "faces/face_29.png"
+ },
+ {
+  "id": 30,
+  "name": "Rings Pearl",
+  "kind": "digital",
+  "layout": "d_rings",
+  "palette": "pearl",
+  "file": "faces/face_30.png"
+ },
+ {
+  "id": 31,
+  "name": "Sky Ocean",
+  "kind": "digital",
+  "layout": "d_weather",
+  "palette": "ocean",
+  "file": "faces/face_31.png"
+ },
+ {
+  "id": 32,
+  "name": "Sky Aurora",
+  "kind": "digital",
+  "layout": "d_weather",
+  "palette": "aurora",
+  "file": "faces/face_32.png"
+ },
+ {
+  "id": 33,
+  "name": "Sky Pearl",
+  "kind": "digital",
+  "layout": "d_weather",
+  "palette": "pearl",
+  "file": "faces/face_33.png"
+ },
+ {
+  "id": 34,
+  "name": "Vitals Aurora",
+  "kind": "digital",
+  "layout": "d_health",
+  "palette": "aurora",
+  "file": "faces/face_34.png"
+ },
+ {
+  "id": 35,
+  "name": "Vitals Pearl",
+  "kind": "digital",
+  "layout": "d_health",
+  "palette": "pearl",
+  "file": "faces/face_35.png"
+ },
+ {
+  "id": 36,
+  "name": "Vitals Meadow",
+  "kind": "digital",
+  "layout": "d_health",
+  "palette": "meadow",
+  "file": "faces/face_36.png"
+ },
+ {
+  "id": 37,
+  "name": "Hybrid Pearl",
+  "kind": "hybrid",
+  "layout": "h_dial",
+  "palette": "pearl",
+  "file": "faces/face_37.png"
+ },
+ {
+  "id": 38,
+  "name": "Hybrid Mint",
+  "kind": "hybrid",
+  "layout": "h_dial",
+  "palette": "mint",
+  "file": "faces/face_38.png"
+ },
+ {
+  "id": 39,
+  "name": "Hybrid Meadow",
+  "kind": "hybrid",
+  "layout": "h_dial",
+  "palette": "meadow",
+  "file": "faces/face_39.png"
+ },
+ {
+  "id": 40,
+  "name": "Split Mint",
+  "kind": "hybrid",
+  "layout": "h_bar",
+  "palette": "mint",
+  "file": "faces/face_40.png"
+ }
+]
