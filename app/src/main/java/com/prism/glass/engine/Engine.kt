@@ -51,8 +51,7 @@ class Engine(private val app: Context) : LinkListener {
     val activeFace = MutableStateFlow(prefs.slots.takeIf { it.isNotEmpty() }?.let { 0 })
 
     private var loops: Job? = null
-    private var lastWeatherPush = 0L
-    private var lastSportsLine = ""
+    val widgetSyncStatus = MutableStateFlow("Native watch-widget sync not yet verified")
     private var lastNavPush = 0L
     private var lastNavKey = ""
 
@@ -127,10 +126,9 @@ class Engine(private val app: Context) : LinkListener {
             else { weatherErr.value = "Allow location or set a city"; return }
             val w = Weather.fetch(lat, lon, place)
             weather.value = w; weatherErr.value = null
-            val now = System.currentTimeMillis()
-            if (prefs.mirrorWeather && now - lastWeatherPush > 3 * 3600_000L) {
-                if (push("Weather", "${w.place} ${w.tempC}C ${w.cond}. H ${w.hi} L ${w.lo}. Feels ${w.feelsC}")) lastWeatherPush = now
-            }
+            // Weather is intentionally NOT sent as a phone notification.
+            // It must be encoded using the watch's native weather-widget protocol.
+            widgetSyncStatus.value = "Weather fetched; waiting for native watch-widget transfer"
         } catch (e: Exception) {
             weatherErr.value = "Weather unavailable (${e.message})"
         }
@@ -150,19 +148,15 @@ class Engine(private val app: Context) : LinkListener {
             try {
                 val all = Sports.fetchAll()
                 matches.value = all
-                val f = prefs.followMatch
-                val m = all.firstOrNull { it.id == f }
-                if (m != null && prefs.mirrorSports) {
-                    val line = m.scoreLine() + " " + m.status
-                    if (line != lastSportsLine) { lastSportsLine = line; push(m.league, "${m.scoreLine()}. ${m.status}") }
-                }
+                // Scores belong in the watch's native Sports screen, never in notification cards.
+                widgetSyncStatus.value = "Sports scores fetched; waiting for native Sports-screen transfer"
             } catch (_: Exception) {
             }
             delay(60_000L)
         }
     }
 
-    fun follow(m: Match?) { prefs.followMatch = m?.id ?: ""; lastSportsLine = "" }
+    fun follow(m: Match?) { prefs.followMatch = m?.id ?: "" }
 
     // ---------------------------------------------------------------- navigation
     private var navJob: Job? = null
