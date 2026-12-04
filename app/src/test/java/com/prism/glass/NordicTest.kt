@@ -35,7 +35,7 @@ class NordicTest {
     }
 
     @Test fun notification() {
-        assertEquals(v.getString("notify_basic"), h(Nordic.notification(8, "Hanu", "New instant")))
+        assertEquals(v.getString("notify_basic"), h(Nordic.notification(8, "Bhanu", "New instant")))
         assertEquals(v.getString("notify_clean"), h(Nordic.notification(18, "Line1\nLine2", "a\nb")))
         assertEquals(v.getString("notify_limit"), h(Nordic.notification(18, "é".repeat(60), "x".repeat(300))))
         val long = Nordic.notification(18, "é".repeat(60), "x".repeat(300))
