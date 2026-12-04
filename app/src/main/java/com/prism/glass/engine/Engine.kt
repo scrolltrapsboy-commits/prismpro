@@ -58,6 +58,10 @@ class Engine(private val app: Context) : LinkListener {
     // ---------------------------------------------------------------- LinkListener
     override fun onState(state: LinkState, detail: String) {
         this.state.value = state; this.detail.value = detail
+        // Weather and sports feeds are independent of the BLE packet family. Start automatic
+        // data refresh for SMA/KaHa connections too, not only Nordic onReady() callbacks.
+        if (state == LinkState.CONNECTED && loops?.isActive != true) startLoops()
+        if (state == LinkState.IDLE || state == LinkState.FAILED) { loops?.cancel(); loops = null }
     }
 
     override fun onScan(devices: List<ScanDev>) { this.devices.value = devices }
