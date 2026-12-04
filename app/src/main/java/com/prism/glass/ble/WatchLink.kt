@@ -40,6 +40,8 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
         (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private var gatt: BluetoothGatt? = null
     private var writeChar: BluetoothGattCharacteristic? = null
+    private var notifyUuid: java.util.UUID? = null
+    private var nordicFramesEnabled = false
     private var wantConnected = false
     private var retry = 0
     private var address: String? = null
@@ -181,6 +183,8 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
         ops.clear()
         busy = false
         writeChar = null
+        notifyUuid = null
+        nordicFramesEnabled = false
         val old = gatt
         gatt = null
         try {
@@ -257,36 +261,55 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
             listener.onLog("GATT services (\${serviceIds.size}): \${serviceIds.joinToString()}")
 
             val nus = g.getService(Uuids.NUS_SERVICE)
-            val tx = nus?.getCharacteristic(Uuids.NUS_WRITE)
-            val rx = nus?.getCharacteristic(Uuids.NUS_NOTIFY)
-            if (nus == null || tx == null || rx == null) {
-                // The supplied boAt Crest reference APK includes SMA/KaHa service families.
-                // Recognize them for diagnostics, but never guess opcodes or write unknown data.
-                val smaServices = serviceIds.filter {
-                    it.startsWith("0000fff0-") || it.startsWith("00008800-") ||
-                        it.startsWith("00008801-") || it.startsWith("00008802-") ||
-                        it.startsWith("00008803-")
-                }
-                val detail = if (smaServices.isNotEmpty()) {
-                    listener.onLog("SMA/KaHa BLE service family detected: \${smaServices.joinToString()}")
-                    "Watch detected (SMA/KaHa protocol). Safe protocol adapter is not enabled yet; no unknown commands were sent."
-                } else {
-                    "Watch connected, but no supported data service was found. Check the watch model and GATT services."
-                }
-                listener.onState(LinkState.FAILED, detail)
-                wantConnected = false
-                closeGatt()
+            val nusTx = nus?.getCharacteristic(Uuids.NUS_WRITE)
+            val nusRx = nus?.getCharacteristic(Uuids.NUS_NOTIFY)
+            if (nusTx != null && nusRx != null) {
+                writeChar = nusTx
+                notifyUuid = nusRx.uuid
+                nordicFramesEnabled = true
+                listener.onLog("Nordic UART profile found; enabling notifications")
+                enqueue { enableNotify(g, nusRx) }
                 return
             }
-            writeChar = tx
-            listener.onLog("Nordic UART found; enabling watch notifications")
-            enqueue { enableNotify(g, rx) }
+
+            // The original boAt app contains SMA/KaHa UUID families (FFF0 and 8800).
+            // Discover a writable + notify characteristic by GATT properties. Do not
+            // transmit Nordic packets on this profile; its command framing is different.
+            val smaService = g.services.firstOrNull { s ->
+                val id = s.uuid.toString().lowercase()
+                id.startsWith("0000fff0-") || id.startsWith("00008800-")
+            }
+            if (smaService != null) {
+                val chars = smaService.characteristics
+                val tx = chars.firstOrNull {
+                    (it.properties and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0 ||
+                        (it.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+                }
+                val rx = chars.firstOrNull {
+                    (it.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0 ||
+                        (it.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+                }
+                listener.onLog("SMA service \${smaService.uuid}; characteristics: " +
+                    chars.joinToString { "\${it.uuid}[\${it.properties}]" })
+                if (tx != null && rx != null) {
+                    writeChar = tx
+                    notifyUuid = rx.uuid
+                    nordicFramesEnabled = false
+                    listener.onLog("SMA/KaHa GATT channel found; enabling raw notifications")
+                    enqueue { enableNotify(g, rx) }
+                    return
+                }
+            }
+
+            listener.onState(LinkState.FAILED, "No supported BLE data channel. Services: \${serviceIds.joinToString()}")
+            wantConnected = false
+            closeGatt()
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
             if (g !== gatt) return
             complete()
-            if (d.characteristic.uuid == Uuids.NUS_NOTIFY) {
+            if (d.characteristic.uuid == notifyUuid) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     listener.onLog("Notification setup failed: GATT $status")
                     closeGatt()
@@ -295,8 +318,10 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
                 }
                 retry = 0
                 cancelConnectTimeout()
-                listener.onState(LinkState.CONNECTED, "Connected to watch")
-                listener.onReady()
+                val profile = if (nordicFramesEnabled) "Nordic UART" else "SMA/KaHa"
+                listener.onState(LinkState.CONNECTED, "BLE connected (\${profile}). Protocol-specific sync is being prepared.")
+                if (nordicFramesEnabled) listener.onReady()
+                else listener.onLog("SMA raw channel ready. Nordic commands are disabled until vendor packet framing is ported.")
                 g.getService(Uuids.BATTERY_SERVICE)?.getCharacteristic(Uuids.BATTERY_LEVEL)?.let { bl ->
                     enqueue { g.readCharacteristic(bl) }
                 }
@@ -328,8 +353,10 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             if (g !== gatt) return
             val v = c.value ?: return
-            if (c.uuid == Uuids.NUS_NOTIFY) {
+            if (c.uuid == Uuids.NUS_NOTIFY && nordicFramesEnabled) {
                 Nordic.parse(v)?.let { listener.onFrame(it) }
+            } else if (c.uuid == notifyUuid) {
+                listener.onLog("SMA notification ${Nordic.hex(v).take(80)}")
             } else if (c.uuid == Uuids.BATTERY_LEVEL && v.isNotEmpty()) {
                 val pct = v[0].toInt() and 255
                 if (pct in 0..100) listener.onBattery(pct)
@@ -359,6 +386,10 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
         val wc = writeChar
         if (g == null || wc == null) {
             listener.onLog("$label: not connected")
+            return false
+        }
+        if (!nordicFramesEnabled) {
+            listener.onLog("$label blocked: this watch uses SMA/KaHa framing, not Nordic UART")
             return false
         }
         try {
