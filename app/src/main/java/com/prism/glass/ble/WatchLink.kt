@@ -60,9 +60,8 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val name = result.scanRecord?.deviceName
                 ?: try { result.device.name } catch (_: SecurityException) { null }
-                ?: return
-            // Do not assume every firmware advertises a PRISM_-prefixed name. Show named BLE
-            // peripherals and let the user select the watch by its advertised name/address.
+                // Some boAt firmware advertises no local name. Keep it selectable by address suffix.
+                ?: "BLE device …" + result.device.address.takeLast(5)
             found[result.device.address] = ScanDev(name, result.device.address, result.rssi)
             listener.onScan(found.values.sortedByDescending { it.rssi })
         }
@@ -254,13 +253,27 @@ class WatchLink(private val ctx: Context, private val listener: LinkListener) {
                 scheduleRetry()
                 return
             }
+            val serviceIds = try { g.services.map { it.uuid.toString().lowercase() } } catch (_: Exception) { emptyList() }
+            listener.onLog("GATT services (\${serviceIds.size}): \${serviceIds.joinToString()}")
+
             val nus = g.getService(Uuids.NUS_SERVICE)
             val tx = nus?.getCharacteristic(Uuids.NUS_WRITE)
             val rx = nus?.getCharacteristic(Uuids.NUS_NOTIFY)
             if (nus == null || tx == null || rx == null) {
-                val services = try { g.services.joinToString { it.uuid.toString() } } catch (_: Exception) { "unavailable" }
-                listener.onLog("Discovered services: $services")
-                listener.onState(LinkState.FAILED, "Watch connected, but Nordic UART service was not found. This firmware may use a different BLE protocol.")
+                // The supplied boAt Crest reference APK includes SMA/KaHa service families.
+                // Recognize them for diagnostics, but never guess opcodes or write unknown data.
+                val smaServices = serviceIds.filter {
+                    it.startsWith("0000fff0-") || it.startsWith("00008800-") ||
+                        it.startsWith("00008801-") || it.startsWith("00008802-") ||
+                        it.startsWith("00008803-")
+                }
+                val detail = if (smaServices.isNotEmpty()) {
+                    listener.onLog("SMA/KaHa BLE service family detected: \${smaServices.joinToString()}")
+                    "Watch detected (SMA/KaHa protocol). Safe protocol adapter is not enabled yet; no unknown commands were sent."
+                } else {
+                    "Watch connected, but no supported data service was found. Check the watch model and GATT services."
+                }
+                listener.onState(LinkState.FAILED, detail)
                 wantConnected = false
                 closeGatt()
                 return
